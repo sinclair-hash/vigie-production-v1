@@ -16,6 +16,33 @@ app.get('/health', async (req, res) => {
   }
 });
 
+/**
+ * Analyst View: GET pending OSINT signals
+ * Document 6.3: Returns all OsintSignals with status = PENDING_REVIEW
+ */
+app.get('/analyst/signals/queue', async (req, res) => {
+  try {
+    const signals = await prisma.osintSignal.findMany({
+      where: {
+        status: 'PENDING_REVIEW'
+      },
+      orderBy: {
+        capturedAt: 'asc'
+      },
+      include: {
+        node: {
+          select: { name: true, cluster: { select: { code: true } } }
+        }
+      }
+    });
+    
+    res.json({ count: signals.length, signals });
+  } catch (error) {
+    console.error('Error fetching analyst queue:', error);
+    res.status(500).json({ error: 'Failed to fetch analyst queue' });
+  }
+});
+
 app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
   prisma.$connect()
