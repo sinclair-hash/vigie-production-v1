@@ -1,0 +1,174 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Cluster {
+  id     String @id @default(cuid())
+  code   String @unique // e.g. JHR-PPE
+  name   String
+  region String // e.g. JOHOR, MALAYSIA
+  lat    Float
+  lng    Float
+  nodes  Node[]
+}
+
+model Node {
+  id               String        @id @default(cuid())
+  nodeCode         String        @unique // e.g. NODE-JHR-001
+  name             String
+  lat              Float
+  lng              Float
+  clusterId        String
+  cluster          Cluster       @relation(fields: [clusterId], references: [id])
+  tier             NodeTier // TIER_1 | TIER_2 | TIER_3
+  status           NodeStatus // CRITICAL | ELEVATED | MONITORING | NOMINAL
+  sii              Int // 0–100. Updated on each Truth Pack generation.
+  siiDelta         Int // Change since previous Truth Pack
+  declaredActivity String
+  footprintSqm     Int
+  employeeEstimate Int
+  truthPacks       TruthPack[]
+  lastSatPassAt    DateTime?
+  lastOsintAt      DateTime?
+  lastTradeAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  osintSignals     OsintSignal[]
+}
+
+model OsintSignal {
+  id                String           @id @default(cuid())
+  nodeId            String
+  node              Node             @relation(fields: [nodeId], references: [id])
+  platform          String // TELEGRAM | FACEBOOK | LOCAL_MEDIA | OTHER
+  sourceUrl         String?
+  contentRaw        String // Raw scraped text — stored verbatim
+  contentSummary    String // AI-generated triage summary
+  language          String // ISO 639-1 code: ms, bn, ne, etc.
+  aiTriageScore     Float // 0.0–1.0 AI relevance score
+  status            SignalStatus // PENDING_REVIEW | VERIFIED | REJECTED
+  rejectionReason   String? // Required when status = REJECTED
+  analystId         String? // Set on VERIFIED or REJECTED
+  analystDecision   AnalystDecision? // The sign-off record
+  capturedAt        DateTime
+  reviewedAt        DateTime?
+  socialSignalSet   SocialSignalSet? @relation(fields: [socialSignalSetId], references: [id])
+  socialSignalSetId String?
+}
+
+model AnalystDecision {
+  id            String      @id @default(cuid())
+  signalId      String      @unique // One decision per signal
+  signal        OsintSignal @relation(fields: [signalId], references: [id])
+  analystId     String // The authenticated analyst user ID
+  decision      Decision // APPROVED | REJECTED
+  rejectionCode String? // LOW_CONFIDENCE | DUPLICATE | OFF_TOPIC | UNVERIFIABLE
+  notes         String?
+  decidedAt     DateTime    @default(now())
+}
+
+enum NodeStatus {
+  CRITICAL
+  ELEVATED
+  MONITORING
+  NOMINAL
+}
+
+enum NodeTier {
+  TIER_1
+  TIER_2
+  TIER_3
+}
+
+enum SignalStatus {
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum Decision {
+  APPROVED
+  REJECTED
+}
+
+enum SignalType {
+  PHYSICAL
+  SOCIAL
+  TRADE
+}
+
+enum RegStatus {
+  SATISFIES
+  PARTIAL
+  MONITORING
+  FAILS
+  PENDING
+}
+
+// Additional Entities mapping out the TruthPack relationships
+
+model TruthPack {
+  id               String            @id @default(cuid())
+  nodeId           String
+  node             Node              @relation(fields: [nodeId], references: [id])
+  physicalSignal   PhysicalSignal?
+  socialSignalSet  SocialSignalSet?
+  tradeSignal      TradeSignal?
+  corporateLinkage CorporateLinkage?
+  regulatoryStamp  RegulatoryStamp?
+  createdAt        DateTime          @default(now())
+}
+
+model PhysicalSignal {
+  id                  String    @id @default(cuid())
+  truthPackId         String    @unique
+  truthPack           TruthPack @relation(fields: [truthPackId], references: [id])
+  ndviChange          Float?
+  constructionAnomaly Boolean?
+  luminosityBaseline  Float?
+  lastPassAt          DateTime?
+  cloudCoverPct       Float?
+  confidenceScore     Float?
+}
+
+model SocialSignalSet {
+  id          String        @id @default(cuid())
+  truthPackId String        @unique
+  truthPack   TruthPack     @relation(fields: [truthPackId], references: [id])
+  signals     OsintSignal[]
+}
+
+model TradeSignal {
+  id                 String    @id @default(cuid())
+  truthPackId        String    @unique
+  truthPack          TruthPack @relation(fields: [truthPackId], references: [id])
+  bolRecords         Json?
+  bolVolumeTrend     String?
+  routingAnomalyFlag Boolean?
+  plausibilityStatus String?
+  coveragePct        Float?
+  dataPeriodStart    DateTime?
+  dataPeriodEnd      DateTime?
+}
+
+model CorporateLinkage {
+  id                 String    @id @default(cuid())
+  truthPackId        String    @unique
+  truthPack          TruthPack @relation(fields: [truthPackId], references: [id])
+  sanctionsIndicator String? // CLEAR | UNDER_REVIEW
+  matchedList        String[]
+  matchScore         Float?
+  checkedAt          DateTime?
+}
+
+model RegulatoryStamp {
+  id          String    @id @default(cuid())
+  truthPackId String    @unique
+  truthPack   TruthPack @relation(fields: [truthPackId], references: [id])
+  status      RegStatus @default(PENDING)
+  evidence    Json?
+}
